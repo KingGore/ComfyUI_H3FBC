@@ -1,0 +1,13 @@
+[project]
+name = "comfyui-h3fbc"
+description = "First Block Cache for the MiniMax H3 audio-video DiT. Skips 49 of 50 transformer blocks on cache hits, using the first block's residual delta as the predictor."
+version = "1.0.0"
+license = { file = "LICENSE" }
+dependencies = []
+
+[project.urls]
+Repository = "https://github.com/KingGore/ComfyUI_H3FBC"
+
+[tool.comfy]
+PublisherId = "kinggore"
+DisplayName = "ComfyUI_H3FBC"

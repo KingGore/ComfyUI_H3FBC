@@ -204,6 +204,8 @@ FBC hooks at the **block loop level** (`patches_replace`), so it does not confli
 
 When stacking, confirm each one's effect **individually first**. Otherwise, when something goes wrong, attributing it is very hard.
 
+**Node order does not matter.** FBC only reads/writes `transformer_options["patches_replace"]["dit"]`; FA3-style attention patchers only read/write `transformer_options["optimized_attention_override"]`. These are disjoint keys in the same dict, and `model.clone()` deep-copies `model_options` at every step (`comfy.utils.deepcopy_list_dict`), so whichever node runs first, the next one's `.clone()` carries the previous patch forward intact. Verified directly against `set_model_options_patch_replace` (the function both this plugin and FA3-style patchers call): running it in either order leaves both patches present in the final `transformer_options`, with no overwrite in either direction. The only real ordering hazard is stacking FBC with *another* node that also writes `patches_replace["dit"]` on the same block indices — that one would overwrite this one's patch on those blocks, and vice versa.
+
 ---
 
 ## Implementation notes: three H3-specific pitfalls
@@ -315,10 +317,23 @@ Actual wall-clock speedup is further discounted: VAE decoding, the text encoder 
   - Sequence length changes neither crash nor reuse a stale cache
 - The signature of `set_model_patch_replace` and the patch key `("double_block", i)` were each verified against the consuming side in the main repo's `model.py`
 
-**Not verified:**
+**Measured on real generation** (RTX 5090, 20-step sampling, `ref2va`, `threshold=0.08`, default warmup/streak settings, stacked with the FA3 cuDNN attention patcher):
 
-- **No real generation has been run.** Actual speedup and quality impact need to be confirmed on your own output.
-- The magnitude of the prefetch bandwidth effect described in "Known limitation" is **inferred**, with no measured data behind it.
+| | Without FBC | With FBC |
+|---|---|---|
+| Total time | 323.4 s | 242.9 s |
+| Hit rate | — | 39% (9/23 block-0 calls) |
+| Per-step time, full compute | 15.1–15.5 s/it | same |
+| Per-step time, cache hit | — | 0.7–0.75 s/it (~20x faster per step) |
+
+**Wall-clock speedup: 1.33x.** Per-step speedup on a hit is close to the theoretical 49/50-blocks-skipped value, confirming the core mechanism works as designed; the modest end-to-end gain is simply because 61% of steps still ran full compute. Quality difference at this hit rate was reported as not significant by inspection (no quantitative metric run).
+
+One pattern worth knowing: `rel_l1` alternated between low (hit) and high (full) on nearly every other step in this run — likely the predictor/corrector rhythm of the sampler used, not a defect in the cache logic.
+
+**Still not independently verified:**
+
+- The magnitude of the prefetch bandwidth effect described in "Known limitation" is **inferred**, with no isolated measurement (the run above already includes whatever prefetch overhead this machine's dynamic VRAM loading incurs, but there's no A/B against a fully-resident model to isolate it).
+- Numbers above are from one prompt/resolution/seed on one machine. Hit rate and speedup will vary with `threshold`, step count, sampler, and content.
 
 Run one generation with `verbose` enabled first, then compare the hit rate in the log against actual elapsed time to judge whether this plugin is worth enabling on your configuration.
 

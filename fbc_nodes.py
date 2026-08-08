@@ -2,7 +2,7 @@
 
 import logging
 
-from fbc_patch import patch_minimax_h3_fbc
+from .fbc_patch import patch_minimax_h3_fbc
 
 logger = logging.getLogger("H3-FBC")
 
